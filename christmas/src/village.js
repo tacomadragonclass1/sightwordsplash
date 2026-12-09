@@ -77,7 +77,7 @@ export function buildVillage(layout, height) {
   const chimneys = [];     // smoke sources
   const glowSpots = [];    // lamp light pools
   const animated = [];     // per-frame callbacks
-  const windows = [];      // window flicker groups (not batched: just a couple of mats)
+  const rooftops = [];     // where Santa can land: ridge centre, ridge direction, chimney
   const ICICLE = new THREE.ConeGeometry(0.012, 1, 5); ICICLE.rotateX(Math.PI);
 
   const eaveLights = (M, x0, x1, y, z, n) => {
@@ -140,6 +140,7 @@ export function buildVillage(layout, height) {
         bulbs.push({ p: new THREE.Vector3(s * (w / 2 + 0.05) * (1 - t), h + rh * t + 0.02, d / 2 + 0.13).applyMatrix4(M), k: (i + (s > 0 ? 2 : 0)) % 4 });
       }
       // chimney
+      let myChimney = null;
       if (r2() < 0.85) {
         const cx = (r2() < 0.5 ? -1 : 1) * w * 0.24, cz = (r2() - 0.5) * d * 0.5;
         const ch = rh * 0.85 + 0.2;
@@ -147,7 +148,9 @@ export function buildVillage(layout, height) {
         B.add('trim', BOX, mtx(M, cx, h + ch + 0.02, cz, 0, 0, 0, 0.16, 0.03, 0.16), 0x5a2a1e);
         B.add('snow', BOX, mtx(M, cx, h + ch + 0.05, cz, 0, 0, 0, 0.15, 0.03, 0.15), 0xffffff);
         chimneys.push(new THREE.Vector3(cx, h + ch + 0.08, cz).applyMatrix4(M));
+        myChimney = chimneys[chimneys.length - 1].clone();
       }
+      if (d > 0.78) rooftops.push({ pos: new THREE.Vector3(0, h + rh + 0.15, 0).applyMatrix4(M), dir: new THREE.Vector3(0, 0, 1).transformDirection(M), chimney: myChimney });
       // porch: deck, posts, little gable roof, swag of garland and lanterns
       const doorC = [0x7a1e1e, 0x1e4d2b, 0x23395e, 0x5b3a1e][Math.floor(r2() * 4)];
       const pz = d / 2;
@@ -205,6 +208,7 @@ export function buildVillage(layout, height) {
         icicles(Me, -d / 2, d / 2, h - 0.005, 0, 22);
         for (let i = 0; i < 4; i++) B.add('stained', PLANE, mtx(M, s * (w / 2 + 0.005), 0.4, -0.65 + i * 0.32, 0, s * Math.PI / 2, 0, 0.12, 0.34, 1), new THREE.Color(1.5, 1.5, 1.5));
       }
+      rooftops.push({ pos: new THREE.Vector3(0, h + rh + 0.13, -0.15).applyMatrix4(M), dir: new THREE.Vector3(0, 0, 1).transformDirection(M), chimney: null });
       // tower
       const tw = 0.42, th = 1.55;
       B.add('wall', BOX, mtx(M, 0, th / 2 - 0.05, d / 2 - 0.05, 0, 0, 0, tw, th + 0.1, tw), stone);
@@ -425,5 +429,6 @@ export function buildVillage(layout, height) {
     update: (dt, t) => { for (const a of animated) a(dt, t); },
     setScale: (k) => { smokeMat.uniforms.uScale.value = k; },
     counts: { bulbs: bulbs.length, chimneys: chimneys.length },
+    rooftops,
   };
 }

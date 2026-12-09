@@ -110,7 +110,7 @@ function buildPortal(R, i, dir) {
   const g = new THREE.Group();
   const face = t.clone().multiplyScalar(-dir);
   const shape = new THREE.Shape();
-  shape.moveTo(-0.72, -0.3); shape.lineTo(0.72, -0.3); shape.lineTo(0.5, 0.8); shape.lineTo(-0.5, 0.8); shape.lineTo(-0.72, -0.3);
+  shape.moveTo(-0.5, -0.3); shape.lineTo(0.5, -0.3); shape.lineTo(0.4, 0.8); shape.lineTo(-0.4, 0.8); shape.lineTo(-0.5, -0.3);
   const hole = new THREE.Path();
   hole.moveTo(-0.23, -0.05); hole.lineTo(0.23, -0.05); hole.lineTo(0.23, 0.33); hole.absarc(0, 0.33, 0.23, 0, Math.PI, false); hole.lineTo(-0.23, -0.05);
   shape.holes.push(hole);
@@ -125,7 +125,7 @@ function buildPortal(R, i, dir) {
   ring.position.set(0, 0.33, 0.03); ring.scale.z = 0.6; g.add(ring);
   const key = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.09), ring.material); key.position.set(0, 0.6, 0.04); g.add(key);
   // snow cap
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.08, 0.44, 4, 1, 2), new THREE.MeshStandardMaterial({ color: 0xf2f6ff, roughness: 0.7 }));
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 0.44, 4, 1, 2), new THREE.MeshStandardMaterial({ color: 0xf2f6ff, roughness: 0.7 }));
   const cp = cap.geometry.attributes.position;
   for (let k = 0; k < cp.count; k++) if (cp.getY(k) > 0) cp.setY(k, cp.getY(k) + 0.03 * Math.cos(cp.getX(k) * 2));
   cap.geometry.computeVertexNormals();
@@ -143,11 +143,15 @@ function tunnelLining(R, from, to, capAt) {
   for (let k = 0; k <= 12; k++) { const a = Math.PI * (k / 12); prof.push([Math.cos(a) * 0.235 * S, (0.33 + Math.sin(a) * 0.235) * S]); }
   prof.unshift([0.235 * S, -0.04]); prof.push([-0.235 * S, -0.04]);
   const g = sweep(R, from, to, prof.reverse());
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x0c0a09, roughness: 1, side: THREE.DoubleSide }));
+  const uv = g.attributes.uv || new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2);
+  const n = prof.length;
+  for (let k = 0; k < g.attributes.position.count; k++) uv.setXY(k, (k % n) / (n - 1) * 2.5, Math.floor(k / n) * 0.05 * 2.2);
+  g.setAttribute('uv', uv);
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: stoneTexture(6, 5, '#3a3631'), color: 0x8a8580, roughness: 1, side: THREE.DoubleSide }));
   // black cap at the far end so you never see daylight through the hill
   const i = ((capAt % R.N) + R.N) % R.N;
-  const cap = new THREE.Mesh(new THREE.CircleGeometry(0.4 * S, 16), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }));
-  cap.position.copy(R.P[i]).add(new THREE.Vector3(0, 0.25 * S, 0));
+  const cap = new THREE.Mesh(new THREE.CircleGeometry(0.27 * S, 16), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }));
+  cap.position.copy(R.P[i]).add(new THREE.Vector3(0, 0.31 * S, 0));
   cap.lookAt(cap.position.clone().add(R.T[i]));
   const g2 = new THREE.Group(); g2.add(m, cap);
   return g2;
@@ -155,7 +159,7 @@ function tunnelLining(R, from, to, capAt) {
 
 export function buildTrack(route, R, quality) {
   const group = new THREE.Group();
-  const runs = visibleRuns(route, 44);
+  const runs = visibleRuns(route, 28);
   const ballastProf = [[-0.27 * S, -0.1], [-0.16 * S, 0.0], [0.16 * S, 0.0], [0.27 * S, -0.1]];
   const railProf = [[-0.011 * S, 0.024 * S], [-0.011 * S, 0.056 * S], [0.011 * S, 0.056 * S], [0.011 * S, 0.024 * S]];
   const ballastMat = snowify(new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 1 }), { amount: 0.7, bias: -0.02 });
@@ -186,8 +190,8 @@ export function buildTrack(route, R, quality) {
   // portals + linings
   group.add(buildPortal(R, route.portalIn, +1));
   group.add(buildPortal(R, route.portalOut, -1));
-  group.add(tunnelLining(R, route.portalIn - 2, route.portalIn + 46, route.portalIn + 44));
-  group.add(tunnelLining(R, route.portalOut - 46, route.portalOut + 2, route.portalOut - 44));
+  group.add(tunnelLining(R, route.portalIn - 2, route.portalIn + 30, route.portalIn + 28));
+  group.add(tunnelLining(R, route.portalOut - 30, route.portalOut + 2, route.portalOut - 28));
   return group;
 }
 

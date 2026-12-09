@@ -28,6 +28,19 @@ function nearest(grid, pts, x, z, reach, pred) {
   return best < 0 ? null : { i: best, d: Math.sqrt(bd) };
 }
 
+function forNear(grid, pts, x, z, reach, pred, fn) {
+  const { map, cell } = grid;
+  const cx = Math.floor(x / cell), cz = Math.floor(z / cell), n = Math.ceil(reach / cell);
+  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+    const a = map.get((cx + i) + ',' + (cz + j)); if (!a) continue;
+    for (let q = 0; q < a.length; q += 2) {
+      const p = pts[a[q]]; if (!pred(p)) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < reach) fn(p, d);
+    }
+  }
+}
+
 export function makeHeightField(route, pads) {
   const pts = route.pts;
   const grid = makeGrid(pts, 0.5);
@@ -40,18 +53,12 @@ export function makeHeightField(route, pads) {
   let lastLock = 0;
   function height(x, z) {
     lastLock = 0;
+    let bedCore = 0, surfD = 99;
     let h = hillNatural(x, z);
     // house / feature pads
     for (const pd of pads) {
       const d = Math.hypot(x - pd.x, z - pd.z);
       if (d < pd.r + 0.8) h = h + (pd.y - h) * (1 - smoothstep(pd.r, pd.r + 0.8, d));
-    }
-    // tunnel roof: never let the hill sag onto a buried rail
-    const t = nearest(grid, pts, x, z, 1.4, isTun);
-    if (t) {
-      const roof = pts[t.i].y + 0.74 * SC + 0.05;
-      const w = 1 - smoothstep(0.35 * SC, 1.3 * SC, t.d);
-      h = Math.max(h, h + (roof - h) * w);
     }
     // visible railway: cut a bed into the hill, or raise an embankment
     const s = nearest(grid, pts, x, z, 1.9, isSurf);
@@ -60,19 +67,38 @@ export function makeHeightField(route, pads) {
       const bed = p.y - 0.075;
       let steep = 0.95;
       for (const [pi] of portalSet) { const k = Math.abs(s.i - pi); if (k < 40) steep = Math.min(steep, 0.4 + 0.55 * (k / 40)); }
-      const bank = 0.22 + Math.abs(h - bed) * steep;
+      const bank = Math.min(1.1, 0.22 + Math.abs(h - bed) * steep);
       let w = 1 - smoothstep(0.27 * SC, 0.27 * SC + bank, s.d);
+      let att = 1;
       // near a tunnel mouth, don't carve a notch into the hill behind the portal
       for (const [pi, dir] of portalSet) {
         if (Math.abs(s.i - pi) < 30) {
           const q = pts[pi], q2 = pts[(pi + dir + N) % N];
           const tx = q2.x - q.x, tz = q2.z - q.z, tl = Math.hypot(tx, tz) || 1;
           const along = ((x - q.x) * tx + (z - q.z) * tz) / tl;
-          w *= 1 - smoothstep(0.06 * SC, 0.2 * SC, along);
+          att *= 1 - smoothstep(0.06 * SC, 0.2 * SC, along);
         }
       }
+      w *= att;
       h = h + (bed - h) * w;
       lastLock = smoothstep(0.6, 0.95, w);
+      bedCore = (1 - smoothstep(0.27 * SC, 0.27 * SC + 0.35, s.d)) * att;
+      surfD = s.d;
+    }
+    // tunnel roof: never let a cutting (or the hill) sag onto a buried rail,
+    // except right on the bed of a track that crosses over it
+    // (the helix passes under itself, so use the highest buried rail nearby, not the nearest)
+    let tunD = 99, best = h;
+    forNear(grid, pts, x, z, 1.6, isTun, (p, d) => {
+      if (d < tunD) tunD = d;
+      const roof = p.y + 0.66 * SC + 0.05;
+      const w = 1 - smoothstep(0.36 * SC, 0.95 * SC, d);
+      if (roof > h) best = Math.max(best, h + (roof - h) * w);
+    });
+    if (best > h) {
+      const core = tunD < surfD - 0.1 ? 0 : bedCore;
+      h = h + (best - h) * (1 - core);
+      if (1 - core > 0.2) lastLock = 0;
     }
     return h;
   }

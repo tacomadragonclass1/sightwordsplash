@@ -14,6 +14,7 @@ import { makeRouteSampler, buildTrack, buildTrain } from './railway.js';
 import { createGame, WORD_LISTS } from './presents.js';
 import { sfx, unlockAudio, setMuted, isMuted } from './sfx.js';
 import { buildFireworks } from './fx.js';
+import { buildSanta } from './santa.js';
 
 // card + plaque text are drawn on canvases, so wait (briefly) for the fonts
 await Promise.race([
@@ -107,12 +108,19 @@ scene.add(train.group);
 
 const fireworks = buildFireworks();
 scene.add(fireworks.points);
+const santa = buildSanta({
+  rooftops: village.rooftops,
+  onBells: () => sfx.bells(undefined, 8),
+});
+scene.add(santa.group);
+if (params.has('santa')) santa.summon(params.get('santa') === 'land');
 
 const updaters = [];
 updaters.push((dt, t) => tree.update(dt, t));
 updaters.push((dt, t) => train.update(dt, t, snow.uniforms));
 updaters.push((dt, t) => village.update(dt, t));
 updaters.push((dt) => fireworks.update(dt));
+updaters.push((dt) => santa.update(dt));
 
 // ---------- the game ----------
 const banner = document.getElementById('banner');
@@ -236,12 +244,45 @@ controls.target.copy(target);
 controls.enableDamping = true; controls.dampingFactor = 0.06;
 controls.enablePan = false;
 controls.rotateSpeed = 0.55;
-controls.minDistance = 2.5; controls.maxDistance = startDist * 1.5;
+controls.minDistance = 1.2;
+controls.maxDistance = startDist * 1.5;
 controls.minPolarAngle = 0.18; controls.maxPolarAngle = 1.42;
 controls.autoRotateSpeed = 0.35;
 if (params.get('cam')) { const c = params.get('cam').split(',').map(Number); camera.position.set(c[0], c[1], c[2]); if (c.length > 3) controls.target.set(c[3], c[4], c[5]); }
 controls.update();
 let lastInteract = performance.now();
+// pinch / wheel zoom heads toward whatever is under the fingers (e.g. the skaters):
+// find that spot on the ground and slide the orbit pivot toward it as we zoom in
+{
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  const pickTargets = [terrain.mesh];
+  let lastPick = 0;
+  const towards = (cx, cy, amount) => {
+    const now = performance.now(); if (now - lastPick < 30) return; lastPick = now;
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects(pickTargets, false)[0];
+    if (!hit) return;
+    const d = hit.point.clone().sub(controls.target).multiplyScalar(amount);
+    controls.target.add(d); camera.position.add(d);
+    lastInteract = now;
+  };
+  renderer.domElement.addEventListener('wheel', (e) => { if (e.deltaY < 0 && !follow) towards(e.clientX, e.clientY, 0.18); }, { passive: true });
+  const pts = new Map(); let lastSpan = 0;
+  const el = renderer.domElement;
+  el.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, e); if (pts.size === 2) { const [a, b] = [...pts.values()]; lastSpan = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); } });
+  el.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, e);
+    if (pts.size !== 2 || follow) return;
+    const [a, b] = [...pts.values()];
+    const span = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    if (span > lastSpan + 2) towards((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2, Math.min(0.25, (span - lastSpan) / 300));
+    lastSpan = span;
+  });
+  const up = (e) => pts.delete(e.pointerId);
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
 controls.addEventListener('start', () => { lastInteract = performance.now(); controls.autoRotate = false; });
 controls.addEventListener('end', () => { lastInteract = performance.now(); });
 
@@ -268,6 +309,7 @@ function resize() {
   train.setScale(snow.uniforms.uScale.value);
   village.setScale(snow.uniforms.uScale.value);
   fireworks.setScale(snow.uniforms.uScale.value);
+  santa.setScale(snow.uniforms.uScale.value);
   game.layout(w, h);
 }
 addEventListener('resize', resize);
@@ -282,6 +324,12 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   t += dt;
   if (!follow && !controls.autoRotate && performance.now() - lastInteract > 9000) controls.autoRotate = true;
+  // when zoomed all the way back out, drift the pivot home to the middle
+  if (!follow && !flyTo) {
+    const dist = camera.position.distanceTo(controls.target);
+    const k = THREE.MathUtils.smoothstep(dist, controls.maxDistance * 0.55, controls.maxDistance * 0.85);
+    if (k > 0) { const d = homeTarget.clone().sub(controls.target).multiplyScalar(k * Math.min(1, dt * 2)); controls.target.add(d); camera.position.add(d); }
+  }
   controls.update(dt);
   snowUniforms.uSnow.value = Math.min(1, startSnow + t / 240);   // snow keeps settling for ~4 minutes
   snow.uniforms.uTime.value = t;
@@ -292,5 +340,5 @@ function frame() {
 renderer.setAnimationLoop(frame);
 
 // expose for testing
-window.__xmas = { THREE, scene, camera, controls, renderer, route, height, tree, train, R, village, layout, game, fireworks, setTime: (v) => { t = v; } };
+window.__xmas = { THREE, scene, camera, controls, renderer, route, height, tree, train, R, village, layout, game, fireworks, santa, setTime: (v) => { t = v; } };
 requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('loading').classList.add('gone')));

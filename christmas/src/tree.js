@@ -66,7 +66,7 @@ function branchGeometry() {
 }
 
 export function buildTree(baseY, opts = {}) {
-  const H = 7.4, RB = 1.62;
+  const H = 7.4, RB = 1.45;
   const group = new THREE.Group();
   group.position.y = baseY;
   const r = rng(42);

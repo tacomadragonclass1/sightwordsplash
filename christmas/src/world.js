@@ -76,14 +76,14 @@ const DEG = Math.PI / 180;
 const R_KNOTS = [
   [0, 7.85], [22, 8.3], [50, 8.4], [90, 8.4], [130, 8.2], [180, 7.6], [230, 6.6], [290, 5.3],
   [350, 4.5], [420, 3.75], [480, 3.0], [525, 2.45], [560, 2.22], [600, 2.2], [650, 2.2], [700, 2.2],
-  [725, 2.25], [750, 2.42], [790, 2.62], [850, 2.9], [910, 3.2], [965, 3.55],
+  [725, 2.22], [750, 2.24], [790, 2.3], [830, 2.48], [875, 2.8], [920, 3.15], [965, 3.55],
   [995, 3.9], [1018, 4.35], [1037, 5.0], [1053, 5.95], [1067, 6.95],
 ];
 export const ROUTE = {
   climbStart: 90, climbEnd: 560, loopEnd: 712, diveEnd: 1040, total: 1080,
 };
 // A rocky knoll on the plateau rim: the top tunnel mouth is cut into it.
-export const KNOLL = { a: 36 * Math.PI / 180, r: 2.95, h: 2.3, s: 0.6 };
+export const KNOLL = { a: 31 * Math.PI / 180, r: 2.7, h: 2.2, s: 0.7 };
 
 function catmull1(knots, x) {
   const T = ROUTE.total;
