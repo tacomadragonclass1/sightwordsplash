@@ -8,7 +8,8 @@ export const WORLD = {
   hillFoot: 7.2,         // hill fades to village level here
   villageY: 0.1,
   trackLift: 0.04,       // ballast top above the cut
-  tunnelCover: 0.9,      // terrain this far above the rail = inside the tunnel
+  tunnelCover: 1.4,
+  scale: 1.8,           // train + track + tunnel scale     // terrain this far above the rail = inside the tunnel
 };
 
 // ---------- deterministic noise ----------
@@ -38,7 +39,7 @@ export const smoothstep = (e0, e1, x) => {
 // ---------- natural terrain (before the railway is cut in) ----------
 // The hill is slightly lobed so it doesn't read as a lathe, and has a rocky
 // spur reaching toward the village where the tunnel comes out.
-export const SPUR_ANGLE = 5.35;   // radians, direction of the mountain spur
+export const SPUR_ANGLE = 0.66;   // radians, measured atan2(z, x) (route angles use -z)
 export function hillNatural(x, z) {
   const r = Math.hypot(x, z);
   const a = Math.atan2(z, x);
@@ -47,8 +48,8 @@ export function hillNatural(x, z) {
   let h = WORLD.plateauY * smoothstep(WORLD.hillFoot, WORLD.plateauR, rw);
   // spur: a ridge along SPUR_ANGLE
   let da = Math.atan2(Math.sin(a - SPUR_ANGLE), Math.cos(a - SPUR_ANGLE));
-  const ridge = Math.exp(-(da * da) / (2 * 0.32 * 0.32));
-  h += 1.15 * ridge * smoothstep(6.5, 5.3, r) * smoothstep(2.5, 4.6, r);
+  const ridge = Math.exp(-(da * da) / (2 * 0.38 * 0.38));
+  h += 1.75 * ridge * smoothstep(6.9, 5.9, r) * smoothstep(2.5, 4.6, r);
   const kx = Math.cos(KNOLL.a) * KNOLL.r, kz = -Math.sin(KNOLL.a) * KNOLL.r;
   const kd2 = (x - kx) ** 2 + (z - kz) ** 2;
   h += KNOLL.h * Math.exp(-kd2 / (2 * KNOLL.s * KNOLL.s)) * (0.85 + 0.3 * fbm(x * 2.1, z * 2.1, 2));
@@ -82,7 +83,7 @@ export const ROUTE = {
   climbStart: 90, climbEnd: 560, loopEnd: 712, diveEnd: 1040, total: 1080,
 };
 // A rocky knoll on the plateau rim: the top tunnel mouth is cut into it.
-export const KNOLL = { a: 38 * Math.PI / 180, r: 2.9, h: 1.05, s: 0.5 };
+export const KNOLL = { a: 36 * Math.PI / 180, r: 2.95, h: 2.3, s: 0.6 };
 
 function catmull1(knots, x) {
   const T = ROUTE.total;
@@ -120,7 +121,7 @@ function routeHeight(th, x, z) {
     // gentle dip into the knoll, then (hidden) the helix drops fast early
     const dip = 0.2 * smoothstep(0, 0.14, t);
     const u = Math.min(1, Math.max(0, (t - 0.15) / 0.8));
-    const helix = (WORLD.plateauY - 0.18 - flat) * (1 - Math.pow(1 - u, 1.7)) * smoothstep(0, 0.08, u) ;
+    const helix = (WORLD.plateauY - 0.2 - flat) * (1 - Math.pow(1 - u, 3.4)) * smoothstep(0, 0.06, u);
     return WORLD.plateauY - dip - helix;
   }
   return flat;
@@ -205,25 +206,26 @@ export function villageLayout(route) {
     buildings.push(b); return true;
   };
   // landmarks
-  { const p = P(222, 9.0); place({ type: 'church', ...p, rot: faceOut(p.x, p.z), rad: 1.05 }); }
-  { const p = P(48, 9.2); place({ type: 'station', ...p, rot: faceOut(p.x, p.z) + Math.PI, rad: 0.5 }, 0.1); }
+  { const p = P(222, 8.75); place({ type: 'church', ...p, rot: faceOut(p.x, p.z), rad: 1.35 }); }
+  { const p = P(46, 9.45); place({ type: 'station', ...p, rot: faceOut(p.x, p.z) + Math.PI, rad: 0.62 }, 0.1); }
   { const p = P(284, 8.3); place({ type: 'pond', ...p, rot: 0, rad: 0.95 }); }
-  { const p = P(256, 8.55); place({ type: 'bandstand', ...p, rot: faceOut(p.x, p.z), rad: 0.55 }); }
+  { const p = P(258, 8.75); place({ type: 'bandstand', ...p, rot: faceOut(p.x, p.z), rad: 0.7 }); }
   // cottages
   const PALETTE = [0xf1e3c6, 0xb03a2e, 0x6d8fb0, 0x2f6b4f, 0xe0b04a, 0xf7f4ee, 0x8c5a3c, 0xc96f8a, 0x7a9a6a];
   const ROOFS = [0x3b3f4a, 0x5a2f26, 0x2c3e55, 0x4a4036, 0x263238];
   const tryHouse = (deg, r) => {
     const p = P(deg + (rnd() - 0.5) * 4, r + (rnd() - 0.5) * 0.4);
-    const w = 0.55 + rnd() * 0.35, d = 0.48 + rnd() * 0.3;
-    const big = rnd() < 0.3;
-    const b = { type: 'house', ...p, rot: faceOut(p.x, p.z) + (rnd() - 0.5) * 0.6, w, d, h: big ? 0.62 + rnd() * 0.15 : 0.4 + rnd() * 0.16,
-      wall: PALETTE[Math.floor(rnd() * PALETTE.length)], roof: ROOFS[Math.floor(rnd() * ROOFS.length)], seed: Math.floor(rnd() * 1e6), rad: Math.hypot(w, d) * 0.62 };
-    if (grade(p.x, p.z) > 0.55) return false;
-    return place(b);
+    const w = 0.85 + rnd() * 0.35, d = 0.72 + rnd() * 0.25;
+    const big = rnd() < 0.45;
+    const b = { type: 'house', ...p, rot: faceOut(p.x, p.z) + (rnd() - 0.5) * 0.6, w, d, h: big ? 0.88 + rnd() * 0.14 : 0.6 + rnd() * 0.12,
+      wall: PALETTE[Math.floor(rnd() * PALETTE.length)], roof: ROOFS[Math.floor(rnd() * ROOFS.length)], seed: Math.floor(rnd() * 1e6), rad: Math.hypot(w, d + 0.3) * 0.6 };
+    if (grade(p.x, p.z) > 0.7) return false;
+    return place(b, 0.6);
   };
-  for (let deg = 180; deg <= 322; deg += 7.5) for (const r of [7.35, 8.25, 9.3]) tryHouse(deg, r);
-  for (let deg = 0; deg <= 178; deg += 10) tryHouse(deg, 9.45);
-  for (let deg = 12; deg <= 95; deg += 11) for (const r of [6.2, 7.0]) tryHouse(deg, r);
+  // main village first (in front of the default view), then outlying cottages
+  let n = 0;
+  for (let k = 0; k < 900 && n < 16; k++) if (tryHouse(186 + rnd() * 134, 7.2 + rnd() * 2.5)) n++;
+  for (let k = 0; k < 900 && n < 22; k++) if (tryHouse(rnd() * 180, 6.0 + rnd() * 3.6)) n++;
 
   // lamps along the village edge and by the station
   const lamps = [];
@@ -237,15 +239,15 @@ export function villageLayout(route) {
   // pines: forest on the hill slopes, scattered round the rim
   const pines = [];
   let tries = 0;
-  while (pines.length < 330 && tries++ < 20000) {
+  while (pines.length < 200 && tries++ < 20000) {
     const a = rnd() * Math.PI * 2, r = 2.95 + Math.sqrt(rnd()) * 7.0;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const onHill = r < WORLD.hillFoot;
     if (!onHill && rnd() < 0.55) continue;
-    const s = 0.55 + rnd() * 0.7 * (onHill ? 1 : 1.25);
+    const s = 0.8 + rnd() * 0.75 * (onHill ? 1 : 1.3);
     const rad = 0.13 * s;
     if (grade(x, z) > 1.1) continue;
-    if (!free(x, z, rad + 0.05, 0.22)) continue;
+    if (!free(x, z, rad + 0.05, 0.35)) continue;
     items.push({ x, z, rad: rad + 0.04 });
     pines.push({ x, z, s, rot: rnd() * Math.PI * 2, tint: rnd() });
   }

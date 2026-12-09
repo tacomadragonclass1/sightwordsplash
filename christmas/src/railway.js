@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { snowify } from './snowmat.js';
+import { WORLD } from './world.js';
+const S = WORLD.scale;
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -108,7 +110,7 @@ function buildPortal(R, i, dir) {
   const g = new THREE.Group();
   const face = t.clone().multiplyScalar(-dir);
   const shape = new THREE.Shape();
-  shape.moveTo(-1.05, -0.3); shape.lineTo(1.05, -0.3); shape.lineTo(0.62, 0.8); shape.lineTo(-0.62, 0.8); shape.lineTo(-1.05, -0.3);
+  shape.moveTo(-0.72, -0.3); shape.lineTo(0.72, -0.3); shape.lineTo(0.5, 0.8); shape.lineTo(-0.5, 0.8); shape.lineTo(-0.72, -0.3);
   const hole = new THREE.Path();
   hole.moveTo(-0.23, -0.05); hole.lineTo(0.23, -0.05); hole.lineTo(0.23, 0.33); hole.absarc(0, 0.33, 0.23, 0, Math.PI, false); hole.lineTo(-0.23, -0.05);
   shape.holes.push(hole);
@@ -123,28 +125,29 @@ function buildPortal(R, i, dir) {
   ring.position.set(0, 0.33, 0.03); ring.scale.z = 0.6; g.add(ring);
   const key = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.09), ring.material); key.position.set(0, 0.6, 0.04); g.add(key);
   // snow cap
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.08, 0.44, 4, 1, 2), new THREE.MeshStandardMaterial({ color: 0xf2f6ff, roughness: 0.7 }));
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.08, 0.44, 4, 1, 2), new THREE.MeshStandardMaterial({ color: 0xf2f6ff, roughness: 0.7 }));
   const cp = cap.geometry.attributes.position;
   for (let k = 0; k < cp.count; k++) if (cp.getY(k) > 0) cp.setY(k, cp.getY(k) + 0.03 * Math.cos(cp.getX(k) * 2));
   cap.geometry.computeVertexNormals();
   cap.position.set(0, 0.83, -0.15); g.add(cap);
   const w = wreath(1.1); w.position.set(0, 0.68, 0.05); g.add(w);
   // dark interior mouth so you never see out the back
-  g.position.copy(p).addScaledVector(face, 0.04);
+  g.scale.setScalar(S);
+  g.position.copy(p).addScaledVector(face, 0.04 * S);
   g.lookAt(g.position.clone().add(face));
   return g;
 }
 
 function tunnelLining(R, from, to, capAt) {
   const prof = [];
-  for (let k = 0; k <= 12; k++) { const a = Math.PI * (k / 12); prof.push([Math.cos(a) * 0.235, 0.33 + Math.sin(a) * 0.235]); }
-  prof.unshift([0.235, -0.04]); prof.push([-0.235, -0.04]);
+  for (let k = 0; k <= 12; k++) { const a = Math.PI * (k / 12); prof.push([Math.cos(a) * 0.235 * S, (0.33 + Math.sin(a) * 0.235) * S]); }
+  prof.unshift([0.235 * S, -0.04]); prof.push([-0.235 * S, -0.04]);
   const g = sweep(R, from, to, prof.reverse());
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x0c0a09, roughness: 1, side: THREE.DoubleSide }));
   // black cap at the far end so you never see daylight through the hill
   const i = ((capAt % R.N) + R.N) % R.N;
-  const cap = new THREE.Mesh(new THREE.CircleGeometry(0.4, 16), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }));
-  cap.position.copy(R.P[i]).add(new THREE.Vector3(0, 0.25, 0));
+  const cap = new THREE.Mesh(new THREE.CircleGeometry(0.4 * S, 16), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }));
+  cap.position.copy(R.P[i]).add(new THREE.Vector3(0, 0.25 * S, 0));
   cap.lookAt(cap.position.clone().add(R.T[i]));
   const g2 = new THREE.Group(); g2.add(m, cap);
   return g2;
@@ -152,30 +155,30 @@ function tunnelLining(R, from, to, capAt) {
 
 export function buildTrack(route, R, quality) {
   const group = new THREE.Group();
-  const runs = visibleRuns(route, 66);
-  const ballastProf = [[-0.27, -0.08], [-0.16, 0.0], [0.16, 0.0], [0.27, -0.08]];
-  const railProf = [[-0.011, 0.024], [-0.011, 0.056], [0.011, 0.056], [0.011, 0.024]];
+  const runs = visibleRuns(route, 44);
+  const ballastProf = [[-0.27 * S, -0.1], [-0.16 * S, 0.0], [0.16 * S, 0.0], [0.27 * S, -0.1]];
+  const railProf = [[-0.011 * S, 0.024 * S], [-0.011 * S, 0.056 * S], [0.011 * S, 0.056 * S], [0.011 * S, 0.024 * S]];
   const ballastMat = snowify(new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 1 }), { amount: 0.7, bias: -0.02 });
   const railMat = new THREE.MeshStandardMaterial({ color: 0xb8c0cc, metalness: 0.75, roughness: 0.3 });
   const ballast = [], rails = [];
   for (const r of runs) {
     ballast.push(sweep(R, r.from, r.to, ballastProf));
-    for (const off of [-0.075, 0.075]) rails.push(sweep(R, r.from, r.to, railProf.map(([x, y]) => [x + off, y]), true));
+    for (const off of [-0.075 * S, 0.075 * S]) rails.push(sweep(R, r.from, r.to, railProf.map(([x, y]) => [x + off, y]), true));
   }
   const bm = new THREE.Mesh(mergeGeometries(ballast), ballastMat); bm.receiveShadow = true;
   const rm = new THREE.Mesh(mergeGeometries(rails), railMat); rm.castShadow = true;
   group.add(bm, rm);
   // ties
   const ties = [];
-  for (const r of runs) for (let k = r.from; k <= r.to; k += 2) ties.push(((k % R.N) + R.N) % R.N);
+  for (const r of runs) for (let k = r.from; k <= r.to; k += 3) ties.push(((k % R.N) + R.N) % R.N);
   const tieMat = snowify(new THREE.MeshStandardMaterial({ color: 0x3a2717, roughness: 0.9 }), { amount: 0.5, bias: -0.05 });
-  const tm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.27, 0.024, 0.05), tieMat, ties.length);
+  const tm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.27 * S, 0.024 * S, 0.05 * S), tieMat, ties.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion();
   ties.forEach((i, n) => {
     const { t, side, up } = frameAt(R, i);
     m.makeBasis(side, up, t.clone().negate());
     q.setFromRotationMatrix(m);
-    m.compose(R.P[i].clone().addScaledVector(up, 0.012), q, new THREE.Vector3(1, 1, 1));
+    m.compose(R.P[i].clone().addScaledVector(up, 0.012 * S), q, new THREE.Vector3(1, 1, 1));
     tm.setMatrixAt(n, m);
   });
   tm.receiveShadow = true;
@@ -183,8 +186,8 @@ export function buildTrack(route, R, quality) {
   // portals + linings
   group.add(buildPortal(R, route.portalIn, +1));
   group.add(buildPortal(R, route.portalOut, -1));
-  group.add(tunnelLining(R, route.portalIn - 2, route.portalIn + 70, route.portalIn + 68));
-  group.add(tunnelLining(R, route.portalOut - 70, route.portalOut + 2, route.portalOut - 68));
+  group.add(tunnelLining(R, route.portalIn - 2, route.portalIn + 46, route.portalIn + 44));
+  group.add(tunnelLining(R, route.portalOut - 46, route.portalOut + 2, route.portalOut - 44));
   return group;
 }
 
@@ -355,7 +358,7 @@ export function buildTrain(R, opts = {}) {
   const group = new THREE.Group();
   const wheels = [], rods = [];
   const cars = [];
-  const add = (obj, len) => { group.add(obj); cars.push({ obj, len }); };
+  const add = (obj, len) => { obj.scale.setScalar(S); group.add(obj); cars.push({ obj, len: len * S }); };
   const loco = buildLoco(wheels, rods); add(loco, 0.82);
   add(buildTender(wheels), 0.44);
   add(buildCoach(wheels, M.green, 5), 0.62);
@@ -418,15 +421,15 @@ export function buildTrain(R, opts = {}) {
   const scene = new THREE.Group(); scene.add(group, steam);
 
   // ---- motion ----
-  let s = 3, v = 1.0, puffT = 0, chug = 0;
+  let s = opts.startS ?? 3, v = 1.0, puffT = 0, chug = 0;
   const STATION_S = opts.stationS ?? null;
   let dwell = 0, stoppedFor = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), mid = new THREE.Vector3(), fwd = new THREE.Vector3();
   const world = new THREE.Vector3();
   const headDir = new THREE.Vector3();
   function update(dt, t, snowUniforms) {
-    const inT = R.tunnel(s + 0.5) && R.tunnel(s - 3.6);
-    let vt = inT ? 2.6 : 1.05;
+    const inT = R.tunnel(s + 0.6) && R.tunnel(s - 5.6);
+    let vt = inT ? 3.0 : 1.0;
     if (STATION_S != null) {
       const d = R.wrap(STATION_S - s);
       if (dwell > 0) { vt = 0; dwell -= dt; if (dwell <= 0) stoppedFor = 6; }
@@ -445,9 +448,9 @@ export function buildTrain(R, opts = {}) {
       c.obj.position.copy(mid);
       c.obj.lookAt(mid.x + fwd.x, mid.y + fwd.y, mid.z + fwd.z);
       c.obj.visible = !(R.tunnel(sc + half) && R.tunnel(sc - half) && R.tunnel(sc + half + 0.6) && R.tunnel(sc - half - 0.6));
-      cursor -= c.len + 0.05;
+      cursor -= c.len + 0.05 * S;
     }
-    for (const w of wheels) w.m.rotation.x += (v * dt) / w.r;
+    for (const w of wheels) w.m.rotation.x += (v * dt) / (w.r * S);
     const ang = wheels[0].m.rotation.x;
     rods.forEach((r) => { r.position.y = 0.075 + Math.sin(ang) * 0.04; r.position.z = -0.02 + Math.cos(ang) * 0.04; });
     const blink = flat.userData.blink;

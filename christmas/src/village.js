@@ -102,63 +102,101 @@ export function buildVillage(layout, height) {
   };
 
   for (const b of layout.buildings) {
-    const M = new THREE.Matrix4().compose(new THREE.Vector3(b.x, b.y, b.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.rot), new THREE.Vector3(1, 1, 1));
+    const BS = { church: 1.3, station: 1.45, bandstand: 1.35 }[b.type] ?? 1;
+    const M = new THREE.Matrix4().compose(new THREE.Vector3(b.x, b.y, b.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.rot), new THREE.Vector3(BS, BS, BS));
     if (b.type === 'house') {
       const r2 = mulberry(b.seed);
       const { w, d, h } = b;
-      const rh = w * (0.42 + r2() * 0.2);
+      const rh = w * (0.45 + r2() * 0.2);
+      const trimC = r2() < 0.7 ? 0xf6f1e6 : 0x3a2414;
+      const shutterC = [0x1e4d2b, 0x7a1e1e, 0x23395e, 0x2b2b2b, 0x8a6a2a][Math.floor(r2() * 5)];
+      // walls + front/back gables (ridge runs front-to-back along z)
       B.add('wall', BOX, mtx(M, 0, h / 2 - 0.05, 0, 0, 0, 0, w, h + 0.1, d), b.wall);
-      B.add('wall', GABLE, mtx(M, 0, h, 0, 0, Math.PI / 2, 0, d, rh, w * 0.999), b.wall);
-      // roof slabs
-      const slope = Math.atan2(rh, w / 2), len = Math.hypot(w / 2, rh) + 0.09;
+      B.add('wall', GABLE, mtx(M, 0, h, 0, 0, 0, 0, w * 0.999, rh, d), b.wall);
+      // corner boards + belt course
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.add('trim', BOX, mtx(M, sx * (w / 2), h / 2 - 0.05, sz * (d / 2), 0, 0, 0, 0.04, h + 0.1, 0.04), trimC);
+      B.add('trim', BOX, mtx(M, 0, 0.03, 0, 0, 0, 0, w + 0.03, 0.06, d + 0.03), 0x6f6a64);
+      if (h > 0.8) B.add('trim', BOX, mtx(M, 0, h * 0.5, 0, 0, 0, 0, w + 0.02, 0.025, d + 0.02), trimC);
+      // roof slabs with deep snow
+      const slope = Math.atan2(rh, w / 2), len = Math.hypot(w / 2, rh) + 0.12;
       for (const s of [-1, 1]) {
-        B.add('roof', BOX, mtx(M, s * (w / 4 + 0.012), h + rh / 2 + 0.02, 0, 0, 0, -s * slope, len, 0.035, d + 0.14), b.roof);
-        B.add('snow', BOX, mtx(M, s * (w / 4 + 0.022), h + rh / 2 + 0.05, 0, 0, 0, -s * slope, len * 0.98, 0.03, d + 0.15), 0xffffff);
+        B.add('roof', BOX, mtx(M, s * (w / 4 + 0.015), h + rh / 2 + 0.02, 0, 0, 0, -s * slope, len, 0.045, d + 0.2), b.roof);
+        B.add('snow', BOX, mtx(M, s * (w / 4 + 0.03), h + rh / 2 + 0.06, 0, 0, 0, -s * slope, len * 0.98, 0.05, d + 0.21), 0xffffff);
+        // bargeboards on both gable ends
+        for (const sz of [-1, 1]) B.add('trim', BOX, mtx(M, s * (w / 4), h + rh / 2 + 0.0, sz * (d / 2 + 0.1), 0, 0, -s * slope, len * 0.98, 0.06, 0.025), trimC);
       }
-      B.add('snow', CYL, mtx(M, 0, h + rh + 0.06, 0, Math.PI / 2, 0, 0, 0.06, d + 0.15, 0.05), 0xffffff);
-      // icicles + lights along both eaves (eaves run along local z at x = ±w/2)
-      const eaveX = w / 2 + 0.05, eaveY = h - 0.005;
+      B.add('snow', CYL, mtx(M, 0, h + rh + 0.07, 0, Math.PI / 2, 0, 0, 0.09, d + 0.21, 0.07), 0xffffff);
+      B.add('gold', SPHERE, mtx(M, 0, h + rh + 0.14, d / 2 + 0.1, 0, 0, 0, 0.04, 0.04, 0.04), 0xffffff);
+      // icicles + lights along both eaves (eaves run along z at x = ±w/2)
+      const eaveX = w / 2 + 0.08, eaveY = h - 0.01;
       for (const s of [-1, 1]) {
         const Me = mtx(M, s * eaveX, 0, 0, 0, Math.PI / 2, 0);
-        icicles(Me, -d / 2 - 0.05, d / 2 + 0.05, eaveY, 0, Math.round(d * 14));
-        if (r2() < 0.75) eaveLights(Me, -d / 2 - 0.04, d / 2 + 0.04, eaveY, 0, Math.round(d * 12));
+        icicles(Me, -d / 2 - 0.08, d / 2 + 0.08, eaveY, 0, Math.round(d * 16));
+        eaveLights(Me, -d / 2 - 0.08, d / 2 + 0.08, eaveY, 0, Math.round(d * 14));
+      }
+      // lights up the front gable edges too
+      for (const s of [-1, 1]) for (let i = 0; i <= 8; i++) {
+        const t = i / 8;
+        bulbs.push({ p: new THREE.Vector3(s * (w / 2 + 0.05) * (1 - t), h + rh * t + 0.02, d / 2 + 0.13).applyMatrix4(M), k: (i + (s > 0 ? 2 : 0)) % 4 });
       }
       // chimney
-      if (r2() < 0.8) {
-        const cx = (r2() < 0.5 ? -1 : 1) * w * 0.22, cz = (r2() - 0.5) * d * 0.5;
-        const ch = rh * 0.9 + 0.12;
-        B.add('brick', BOX, mtx(M, cx, h + ch / 2 + 0.02, cz, 0, 0, 0, 0.09, ch, 0.09), 0x8a3b2a);
-        B.add('snow', BOX, mtx(M, cx, h + ch + 0.035, cz, 0, 0, 0, 0.11, 0.025, 0.11), 0xffffff);
-        chimneys.push(new THREE.Vector3(cx, h + ch + 0.06, cz).applyMatrix4(M));
+      if (r2() < 0.85) {
+        const cx = (r2() < 0.5 ? -1 : 1) * w * 0.24, cz = (r2() - 0.5) * d * 0.5;
+        const ch = rh * 0.85 + 0.2;
+        B.add('brick', BOX, mtx(M, cx, h + ch / 2 + 0.02, cz, 0, 0, 0, 0.13, ch, 0.13), 0x8a3b2a);
+        B.add('trim', BOX, mtx(M, cx, h + ch + 0.02, cz, 0, 0, 0, 0.16, 0.03, 0.16), 0x5a2a1e);
+        B.add('snow', BOX, mtx(M, cx, h + ch + 0.05, cz, 0, 0, 0, 0.15, 0.03, 0.15), 0xffffff);
+        chimneys.push(new THREE.Vector3(cx, h + ch + 0.08, cz).applyMatrix4(M));
       }
-      // door + wreath + step
+      // porch: deck, posts, little gable roof, swag of garland and lanterns
       const doorC = [0x7a1e1e, 0x1e4d2b, 0x23395e, 0x5b3a1e][Math.floor(r2() * 4)];
-      B.add('trim', BOX, mtx(M, 0, 0.13, d / 2 + 0.006, 0, 0, 0, 0.15, 0.27, 0.01), 0xf3efe4);
-      B.add('wall', BOX, mtx(M, 0, 0.125, d / 2 + 0.012, 0, 0, 0, 0.12, 0.24, 0.01), doorC);
-      B.add('green', new THREE.TorusGeometry(0.035, 0.013, 6, 12), mtx(M, 0, 0.19, d / 2 + 0.022), 0x175a2c);
-      B.add('glow', SPHERE, mtx(M, 0, 0.158, d / 2 + 0.03, 0, 0, 0, 0.022, 0.016, 0.01), new THREE.Color(1.4, 0.08, 0.08));
-      B.add('trim', BOX, mtx(M, 0, 0.0, d / 2 + 0.07, 0, 0, 0, 0.2, 0.05, 0.1), 0x8d8780);
-      // windows
-      const floors = h > 0.58 ? 2 : 1;
-      for (let f = 0; f < floors; f++) {
-        const wy = floors === 1 ? h * 0.55 : 0.2 + f * 0.27;
-        const nx = w > 0.72 ? 2 : 1;
-        for (let i = 0; i < nx; i++) {
-          const x = nx === 1 ? (f === 0 ? w * 0.28 : 0) : (i ? 1 : -1) * w * 0.3;
-          if (f === 0 && Math.abs(x) < 0.12) continue;
-          windowAt(M, x, wy, d / 2 + 0.004, 0, 0.1, 0.13, r2() < 0.85);
-          if (f === 0 && nx === 1) windowAt(M, -x, wy, d / 2 + 0.004, 0, 0.1, 0.13, r2() < 0.85);
-          windowAt(M, x, wy, -d / 2 - 0.004, Math.PI, 0.1, 0.13, r2() < 0.6);
-        }
-        for (const s of [-1, 1]) windowAt(M, s * (w / 2 + 0.004), wy, 0, s * Math.PI / 2, 0.1, 0.13, r2() < 0.7);
+      const pz = d / 2;
+      B.add('trim', BOX, mtx(M, 0, 0.025, pz + 0.13, 0, 0, 0, 0.42, 0.05, 0.26), 0x8d8780);
+      for (const sx of [-1, 1]) B.add('trim', CYL, mtx(M, sx * 0.17, 0.2, pz + 0.23, 0, 0, 0, 0.025, 0.36, 0.025), trimC);
+      for (const s of [-1, 1]) {
+        B.add('roof', BOX, mtx(M, s * 0.105, 0.42, pz + 0.15, 0, 0, -s * 0.55, 0.26, 0.025, 0.32), b.roof);
+        B.add('snow', BOX, mtx(M, s * 0.11, 0.445, pz + 0.15, 0, 0, -s * 0.55, 0.25, 0.03, 0.33), 0xffffff);
       }
-      // a little gable window
-      windowAt(M, 0, h + rh * 0.38, d / 2 + 0.004, 0, 0.07, 0.08, r2() < 0.7);
+      B.add('trim', BOX, mtx(M, 0, 0.17, pz + 0.006, 0, 0, 0, 0.18, 0.33, 0.01), trimC);
+      B.add('wall', BOX, mtx(M, 0, 0.16, pz + 0.012, 0, 0, 0, 0.14, 0.3, 0.01), doorC);
+      B.add('gold', SPHERE, mtx(M, 0.045, 0.16, pz + 0.02, 0, 0, 0, 0.015, 0.015, 0.015), 0xffffff);
+      B.add('green', new THREE.TorusGeometry(0.045, 0.016, 6, 14), mtx(M, 0, 0.25, pz + 0.025), 0x175a2c);
+      B.add('glow', SPHERE, mtx(M, 0, 0.21, pz + 0.035, 0, 0, 0, 0.028, 0.02, 0.012), new THREE.Color(1.4, 0.08, 0.08));
+      // garland swag along porch beam
+      for (let i = 0; i <= 10; i++) {
+        const t = i / 10, x = -0.17 + 0.34 * t, y = 0.37 - Math.sin(t * Math.PI) * 0.04;
+        B.add('green', SPHERE, mtx(M, x, y, pz + 0.24, 0, 0, 0, 0.035, 0.03, 0.035), 0x1b5e30);
+        if (i % 2) bulbs.push({ p: new THREE.Vector3(x, y - 0.02, pz + 0.26).applyMatrix4(M), k: i % 4 });
+      }
+      for (const sx of [-1, 1]) {
+        B.add('iron', BOX, mtx(M, sx * 0.13, 0.3, pz + 0.015, 0, 0, 0, 0.04, 0.06, 0.03), 0x1c1c1c);
+        B.add('glow', BOX, mtx(M, sx * 0.13, 0.3, pz + 0.02, 0, 0, 0, 0.028, 0.045, 0.03), new THREE.Color(3, 2.1, 1.0));
+      }
+      // windows with shutters and snowy flower boxes
+      const floors = h > 0.8 ? 2 : 1;
+      const WW = 0.13, WH = 0.17;
+      const frontWin = (x, y) => {
+        windowAt(M, x, y, pz + 0.004, 0, WW, WH, r2() < 0.88);
+        for (const s of [-1, 1]) B.add('wall', BOX, mtx(M, x + s * (WW / 2 + 0.035), y, pz + 0.008, 0, 0, 0, 0.055, WH + 0.01, 0.01), shutterC);
+        B.add('wood', BOX, mtx(M, x, y - WH / 2 - 0.03, pz + 0.025, 0, 0, 0, WW + 0.04, 0.035, 0.045), 0x5a3a1e);
+        B.add('snow', BOX, mtx(M, x, y - WH / 2 - 0.008, pz + 0.025, 0, 0, 0, WW + 0.035, 0.015, 0.04), 0xffffff);
+        for (let k = 0; k < 3; k++) B.add('glow', SPHERE, mtx(M, x - 0.04 + k * 0.04, y - WH / 2 - 0.005, pz + 0.045, 0, 0, 0, 0.014, 0.014, 0.014), new THREE.Color(1.5, 0.1, 0.1));
+      };
+      for (let f = 0; f < floors; f++) {
+        const wy = floors === 1 ? h * 0.56 : 0.26 + f * (h * 0.47);
+        const xs = f === 0 ? [-w * 0.3, w * 0.3] : (w > 1.0 ? [-w * 0.28, 0, w * 0.28] : [-w * 0.22, w * 0.22]);
+        for (const x of xs) frontWin(x, wy);
+        for (const x of (w > 0.95 ? [-w * 0.28, w * 0.28] : [0])) windowAt(M, x, wy, -pz - 0.004, Math.PI, WW, WH, r2() < 0.6);
+        for (const s of [-1, 1]) for (const z of (d > 0.85 ? [-d * 0.25, d * 0.25] : [0])) windowAt(M, s * (w / 2 + 0.004), wy, z, s * Math.PI / 2, WW, WH, r2() < 0.75);
+      }
+      // round attic window in the gable
+      B.add('trim', new THREE.CircleGeometry(0.08, 18), mtx(M, 0, h + rh * 0.4, pz + 0.004), trimC);
+      B.add('glass', new THREE.CircleGeometry(0.06, 18), mtx(M, 0, h + rh * 0.4, pz + 0.008), new THREE.Color(1.3, 1.0, 0.6));
     } else if (b.type === 'church') {
       const w = 0.95, d = 1.45, h = 0.78, rh = 0.55;
       const stone = 0xd8d2c4;
       B.add('wall', BOX, mtx(M, 0, h / 2 - 0.05, -0.15, 0, 0, 0, w, h + 0.1, d), stone);
-      B.add('wall', GABLE, mtx(M, 0, h, -0.15, 0, Math.PI / 2, 0, d, rh, w), stone);
+      B.add('wall', GABLE, mtx(M, 0, h, -0.15, 0, 0, 0, w, rh, d), stone);
       const slope = Math.atan2(rh, w / 2), len = Math.hypot(w / 2, rh) + 0.1;
       for (const s of [-1, 1]) {
         B.add('roof', BOX, mtx(M, s * (w / 4 + 0.012), h + rh / 2 + 0.02, -0.15, 0, 0, -s * slope, len, 0.04, d + 0.12), 0x2c3e55);

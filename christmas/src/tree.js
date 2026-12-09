@@ -66,7 +66,7 @@ function branchGeometry() {
 }
 
 export function buildTree(baseY, opts = {}) {
-  const H = 7.2, RB = 1.85;
+  const H = 7.4, RB = 1.62;
   const group = new THREE.Group();
   group.position.y = baseY;
   const r = rng(42);
@@ -104,7 +104,7 @@ export function buildTree(baseY, opts = {}) {
     const off = r() * Math.PI * 2;
     for (let i = 0; i < n; i++) {
       const a = off + (i / n) * Math.PI * 2 + (r() - 0.5) * 0.25;
-      const len = rad * (1.02 + r() * 0.18);
+      const len = rad * (1.0 + r() * 0.1);
       const droop = 0.18 + 0.28 * (1 - f) + r() * 0.1;
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 0.4 - 0.2, a, -droop, 'YXZ'));

@@ -1,6 +1,7 @@
 // Snowy hill + railway cuts + village pads, on a turned walnut plinth.
 import * as THREE from 'three';
 import { WORLD, hillNatural, fbm, smoothstep } from './world.js';
+const SC = WORLD.scale;
 import { snowify } from './snowmat.js';
 
 // Spatial hash of route samples so each terrain vertex finds its nearest rail fast.
@@ -46,28 +47,28 @@ export function makeHeightField(route, pads) {
       if (d < pd.r + 0.8) h = h + (pd.y - h) * (1 - smoothstep(pd.r, pd.r + 0.8, d));
     }
     // tunnel roof: never let the hill sag onto a buried rail
-    const t = nearest(grid, pts, x, z, 0.8, isTun);
+    const t = nearest(grid, pts, x, z, 1.4, isTun);
     if (t) {
-      const roof = pts[t.i].y + 0.74;
-      const w = 1 - smoothstep(0.35, 1.3, t.d);
+      const roof = pts[t.i].y + 0.74 * SC + 0.05;
+      const w = 1 - smoothstep(0.35 * SC, 1.3 * SC, t.d);
       h = Math.max(h, h + (roof - h) * w);
     }
     // visible railway: cut a bed into the hill, or raise an embankment
     const s = nearest(grid, pts, x, z, 1.9, isSurf);
     if (s) {
       const p = pts[s.i];
-      const bed = p.y - 0.055;
+      const bed = p.y - 0.075;
       let steep = 0.95;
       for (const [pi] of portalSet) { const k = Math.abs(s.i - pi); if (k < 40) steep = Math.min(steep, 0.4 + 0.55 * (k / 40)); }
       const bank = 0.22 + Math.abs(h - bed) * steep;
-      let w = 1 - smoothstep(0.27, 0.27 + bank, s.d);
+      let w = 1 - smoothstep(0.27 * SC, 0.27 * SC + bank, s.d);
       // near a tunnel mouth, don't carve a notch into the hill behind the portal
       for (const [pi, dir] of portalSet) {
         if (Math.abs(s.i - pi) < 30) {
           const q = pts[pi], q2 = pts[(pi + dir + N) % N];
           const tx = q2.x - q.x, tz = q2.z - q.z, tl = Math.hypot(tx, tz) || 1;
           const along = ((x - q.x) * tx + (z - q.z) * tz) / tl;
-          w *= 1 - smoothstep(0.06, 0.2, along);
+          w *= 1 - smoothstep(0.06 * SC, 0.2 * SC, along);
         }
       }
       h = h + (bed - h) * w;
@@ -151,7 +152,7 @@ export function buildTerrain(height, quality, portals = []) {
         vec3 d = vSnowWPos - uPortP[k]; vec3 T = uPortT[k];
         vec3 S = normalize(cross(T, vec3(0.0, 1.0, 0.0)));
         float al = dot(d, T), sd = abs(dot(d, S));
-        if (al > -0.06 && al < 0.6 && sd < 0.245 && d.y < 0.585 && d.y > -0.2) discard;
+        if (al > -0.09 && al < 0.9 && sd < ${(0.245 * SC).toFixed(3)} && d.y < ${(0.585 * SC).toFixed(3)} && d.y > -0.2) discard;
       }
       `,
     rock: true,

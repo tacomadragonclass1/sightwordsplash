@@ -101,7 +101,8 @@ const village = buildVillage(layout, height);
 scene.add(village.group);
 const R = makeRouteSampler(route);
 scene.add(buildTrack(route, R, qName));
-const train = buildTrain(R, { shadow: qName === 'high' });
+const startS = route.pts.reduce((best, p) => (Math.abs(p.th - 300) < Math.abs(best.th - 300) ? p : best)).s;
+const train = buildTrain(R, { shadow: qName === 'high', startS });
 scene.add(train.group);
 
 const fireworks = buildFireworks();
@@ -166,7 +167,47 @@ levelBtn.onclick = () => {
 };
 muteBtn.onclick = () => { unlockAudio(); setMuted(!isMuted()); paintHud(); };
 muteBtn.setAttribute('aria-label', 'Sound on or off');
-hud.append(levelBtn, muteBtn);
+const trainBtn = document.createElement('button');
+trainBtn.textContent = '🚂 Follow';
+trainBtn.setAttribute('aria-label', 'Follow the train');
+let follow = false;
+const homeTarget = new THREE.Vector3(0, 3.1, 0);
+trainBtn.onclick = () => {
+  follow = !follow;
+  trainBtn.textContent = follow ? '🏔️ Village' : '🚂 Follow';
+  controls.autoRotate = false; lastInteract = performance.now();
+  if (!follow) flyTo = { target: homeTarget.clone(), dist: frameDistance(), t: 0 };
+  else flyTo = null;
+};
+hud.append(trainBtn, levelBtn, muteBtn);
+let flyTo = null;
+const locoPos = new THREE.Vector3(), want = new THREE.Vector3(), out = new THREE.Vector3();
+const exitPos = new THREE.Vector3(route.pts[route.portalOut].x, route.pts[route.portalOut].y + 0.4, route.pts[route.portalOut].z);
+updaters.push((dt) => {
+  if (follow) {
+    // chase the loco from the outside of the hill; while it's underground,
+    // wait at the tunnel mouth it will burst out of
+    train.loco.getWorldPosition(locoPos);
+    const goal = R.tunnel(train.s - 0.4) ? exitPos : locoPos;
+    controls.target.lerp(goal, 1 - Math.exp(-dt * 3));
+    if (performance.now() - lastInteract > 1500) {
+      out.set(controls.target.x, 0, controls.target.z);
+      if (out.lengthSq() < 0.01) out.set(0, 0, 1);
+      out.normalize();
+      want.copy(controls.target).addScaledVector(out, 4.6).add(new THREE.Vector3(0, 2.7, 0));
+      camera.position.lerp(want, 1 - Math.exp(-dt * 1.3));
+    }
+  }
+  if (flyTo) {
+    flyTo.t = Math.min(1, flyTo.t + dt / 1.6);
+    const k = 1 - Math.exp(-dt * 3.5);
+    controls.target.lerp(flyTo.target, k);
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    const cur = camera.position.distanceTo(controls.target);
+    camera.position.copy(controls.target).addScaledVector(dir, cur + (flyTo.dist - cur) * k);
+    if (flyTo.t >= 1) flyTo = null;
+  }
+});
 paintHud();
 
 // the train whistles as it bursts out of the tunnel
@@ -186,7 +227,7 @@ function frameDistance() {
   const usableW = aspect > 1 ? 0.66 : 0.98;      // side columns hold the presents (they may overlap in portrait)
   const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect * usableW);
   const fit = Math.min(vfov * 0.92, hfov);
-  return 11.6 / Math.sin(fit / 2) * 0.86;
+  return 11.6 / Math.sin(fit / 2) * 0.76;
 }
 const startDist = frameDistance();
 camera.position.set(Math.cos(FRONT) * startDist * 0.88, 9.5, -Math.sin(FRONT) * startDist * 0.88);
@@ -195,7 +236,7 @@ controls.target.copy(target);
 controls.enableDamping = true; controls.dampingFactor = 0.06;
 controls.enablePan = false;
 controls.rotateSpeed = 0.55;
-controls.minDistance = 9; controls.maxDistance = startDist * 1.5;
+controls.minDistance = 2.5; controls.maxDistance = startDist * 1.5;
 controls.minPolarAngle = 0.18; controls.maxPolarAngle = 1.42;
 controls.autoRotateSpeed = 0.35;
 if (params.get('cam')) { const c = params.get('cam').split(',').map(Number); camera.position.set(c[0], c[1], c[2]); if (c.length > 3) controls.target.set(c[3], c[4], c[5]); }
@@ -240,7 +281,7 @@ function frame() {
   clock.update();
   const dt = Math.min(clock.getDelta(), 0.05);
   t += dt;
-  if (!controls.autoRotate && performance.now() - lastInteract > 9000) controls.autoRotate = true;
+  if (!follow && !controls.autoRotate && performance.now() - lastInteract > 9000) controls.autoRotate = true;
   controls.update(dt);
   snowUniforms.uSnow.value = Math.min(1, startSnow + t / 240);   // snow keeps settling for ~4 minutes
   snow.uniforms.uTime.value = t;

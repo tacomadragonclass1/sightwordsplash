@@ -36,7 +36,7 @@ for (const q of issues) {
 }
 const list = Object.values(worst).sort((a, b) => a.thA - b.thA);
 for (const q of list) {
-  const bad = (q.kind === 'SS' && q.dxz < 0.9) || (q.kind === 'ST' && q.dy < 0.62 && q.dxz < 0.5);
+  const bad = (q.kind === 'SS' && q.dxz < 1.3) || (q.kind === 'ST' && q.dy < 1.2 && q.dxz < 0.95);
   console.log(`${bad ? '!!' : '  '} ${q.kind} th ${q.thA.toFixed(0)} vs ${q.thB.toFixed(0)}  dxz ${q.dxz.toFixed(2)} dy ${q.dy.toFixed(2)}`);
 }
 
