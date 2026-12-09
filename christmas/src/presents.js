@@ -223,8 +223,9 @@ export function createGame({ envTexture, onMatch, onWin, onPick }) {
     recent.push(...out); while (recent.length > Math.min(12, pool.length - 4)) recent.shift();
     return out;
   }
-  function deal() {
-    words = pickWords();
+  function deal(first) {
+    words = first ? first.slice(0, 4) : pickWords();
+    if (first) recent.push(...words);
     const left = shuffle(words), right = shuffle(words);
     presents.forEach((p) => {
       p.word = p.side ? right[p.row] : left[p.row];

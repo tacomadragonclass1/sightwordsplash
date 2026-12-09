@@ -132,10 +132,10 @@ const game = createGame({
   envTexture: scene.userData.env,
   onMatch: (word, n) => { tree.celebrate(1.2); },
   onWin: () => {
+    // (whistle stays with the train)
     tree.celebrate(6);
     fireworks.launch(9);
     showBanner(PRAISE[Math.floor(Math.random() * PRAISE.length)], 3000);
-    setTimeout(() => sfx.whistle(), 900);
   },
 });
 const custom = params.get('words');
@@ -143,7 +143,7 @@ if (custom) game.setCustom(custom.split(/[,\s]+/).map((w) => w.trim()).filter(Bo
 let savedLevel = null;
 try { savedLevel = localStorage.getItem('xmas-level'); } catch { /* ignore */ }
 if (savedLevel && WORD_LISTS[savedLevel] && !custom) game.setLevel(savedLevel);
-game.deal();
+game.deal(custom ? null : ['this', 'that', 'and', 'the']);   // round 1 is always these
 updaters.push((dt) => game.update(dt));
 
 // taps on presents never reach the orbit controls
@@ -217,12 +217,19 @@ updaters.push((dt) => {
 });
 paintHud();
 
-// the train whistles as it bursts out of the tunnel
-let wasHidden = true;
-updaters.push(() => {
+// the train: chuffs in time with the driving wheels, louder as you get close,
+// muffled in the tunnel, and a whistle as it bursts out into the open
+let wasHidden = true, chuffPhase = 0, chuffN = 0;
+const camToLoco = new THREE.Vector3();
+updaters.push((dt) => {
   const hidden = R.tunnel(train.s - 0.2);
-  if (wasHidden && !hidden && R.tunnel(train.s - 1.2)) sfx.whistle();
+  const dist = camToLoco.copy(train.loco.getWorldPosition(camToLoco)).distanceTo(camera.position);
+  const near = THREE.MathUtils.clamp(1.4 / Math.max(1, dist / 4), 0, 1);
+  if (wasHidden && !hidden && R.tunnel(train.s - 1.2)) sfx.whistle(0.55 + 0.45 * near);
   wasHidden = hidden;
+  // 4 exhaust beats per driver revolution (driver radius 0.075 * train scale)
+  chuffPhase += (train.speed * dt) / (2 * Math.PI * 0.075 * WORLD.scale) * 4;
+  while (chuffPhase >= 1) { chuffPhase -= 1; chuffN++; sfx.chuff(0.05 * near * near, chuffN % 4 === 0, hidden); }
 });
 
 // ---------- camera + controls ----------
