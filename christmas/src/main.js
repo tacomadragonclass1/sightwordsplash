@@ -11,6 +11,15 @@ import { makeHeightField, buildTerrain, buildPlaque } from './terrain.js';
 import { buildTree } from './tree.js';
 import { buildSky, buildSnowfall } from './sky.js';
 import { makeRouteSampler, buildTrack, buildTrain } from './railway.js';
+import { createGame, WORD_LISTS } from './presents.js';
+import { sfx, unlockAudio, setMuted, isMuted } from './sfx.js';
+import { buildFireworks } from './fx.js';
+
+// card + plaque text are drawn on canvases, so wait (briefly) for the fonts
+await Promise.race([
+  Promise.all([document.fonts.load("700 100px Andika"), document.fonts.load("700 100px 'Mountains of Christmas'")]).catch(() => {}),
+  new Promise((r) => setTimeout(r, 2500)),
+]);
 
 const params = new URLSearchParams(location.search);
 const stage = document.getElementById('stage');
@@ -51,6 +60,7 @@ const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 40
   blob(new THREE.Color(3, 3, 3), 0, 9, 0, 2.5);
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(env, 0.03).texture;
+  scene.userData.env = scene.environment;
   scene.environmentIntensity = 0.55;
 }
 
@@ -94,10 +104,78 @@ scene.add(buildTrack(route, R, qName));
 const train = buildTrain(R, { shadow: qName === 'high' });
 scene.add(train.group);
 
+const fireworks = buildFireworks();
+scene.add(fireworks.points);
+
 const updaters = [];
 updaters.push((dt, t) => tree.update(dt, t));
 updaters.push((dt, t) => train.update(dt, t, snow.uniforms));
 updaters.push((dt, t) => village.update(dt, t));
+updaters.push((dt) => fireworks.update(dt));
+
+// ---------- the game ----------
+const banner = document.getElementById('banner');
+function showBanner(text, ms = 2600) {
+  banner.textContent = text; banner.classList.add('show');
+  clearTimeout(showBanner.t); showBanner.t = setTimeout(() => banner.classList.remove('show'), ms);
+}
+const PRAISE = ['Great job!', 'You found them all!', 'Merry matching!', 'Super reading!', 'Ho ho ho!', 'Wonderful!'];
+const game = createGame({
+  envTexture: scene.userData.env,
+  onMatch: (word, n) => { tree.celebrate(1.2); },
+  onWin: () => {
+    tree.celebrate(6);
+    fireworks.launch(9);
+    showBanner(PRAISE[Math.floor(Math.random() * PRAISE.length)], 3000);
+    setTimeout(() => sfx.whistle(), 900);
+  },
+});
+const custom = params.get('words');
+if (custom) game.setCustom(custom.split(/[,\s]+/).map((w) => w.trim()).filter(Boolean));
+let savedLevel = null;
+try { savedLevel = localStorage.getItem('xmas-level'); } catch { /* ignore */ }
+if (savedLevel && WORD_LISTS[savedLevel] && !custom) game.setLevel(savedLevel);
+game.deal();
+updaters.push((dt) => game.update(dt));
+
+// taps on presents never reach the orbit controls
+stage.addEventListener('pointerdown', (e) => {
+  unlockAudio();
+  const p = game.hitTest(e.clientX, e.clientY, renderer.domElement);
+  if (p) { e.stopPropagation(); e.preventDefault(); game.pick(p); lastInteract = performance.now(); }
+}, { capture: true });
+stage.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const p = game.hitTest(e.clientX, e.clientY, renderer.domElement);
+  game.hover(p);
+  renderer.domElement.style.cursor = p ? 'pointer' : 'grab';
+});
+
+// HUD
+const hud = document.getElementById('hud');
+const levels = Object.keys(WORD_LISTS);
+const levelBtn = document.createElement('button');
+const muteBtn = document.createElement('button');
+const paintHud = () => { levelBtn.textContent = custom ? 'My words' : game.level; muteBtn.textContent = isMuted() ? '🔇' : '🔊'; };
+levelBtn.onclick = () => {
+  if (custom) return;
+  const l = levels[(levels.indexOf(game.level) + 1) % levels.length];
+  game.setLevel(l);
+  try { localStorage.setItem('xmas-level', l); } catch { /* ignore */ }
+  paintHud();
+};
+muteBtn.onclick = () => { unlockAudio(); setMuted(!isMuted()); paintHud(); };
+muteBtn.setAttribute('aria-label', 'Sound on or off');
+hud.append(levelBtn, muteBtn);
+paintHud();
+
+// the train whistles as it bursts out of the tunnel
+let wasHidden = true;
+updaters.push(() => {
+  const hidden = R.tunnel(train.s - 0.2);
+  if (wasHidden && !hidden && R.tunnel(train.s - 1.2)) sfx.whistle();
+  wasHidden = hidden;
+});
 
 // ---------- camera + controls ----------
 const target = new THREE.Vector3(0, 3.1, 0);
@@ -130,6 +208,9 @@ controls.addEventListener('end', () => { lastInteract = performance.now(); });
 const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: Q.msaa });
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
+const overlayPass = new RenderPass(game.scene, game.camera);
+overlayPass.clear = false; overlayPass.clearDepth = true;
+composer.addPass(overlayPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.55, 0.92);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -145,6 +226,8 @@ function resize() {
   controls.maxDistance = frameDistance() * 1.5;
   train.setScale(snow.uniforms.uScale.value);
   village.setScale(snow.uniforms.uScale.value);
+  fireworks.setScale(snow.uniforms.uScale.value);
+  game.layout(w, h);
 }
 addEventListener('resize', resize);
 resize();
@@ -168,5 +251,5 @@ function frame() {
 renderer.setAnimationLoop(frame);
 
 // expose for testing
-window.__xmas = { THREE, scene, camera, controls, renderer, route, height, tree, train, R, village, layout, setTime: (v) => { t = v; } };
+window.__xmas = { THREE, scene, camera, controls, renderer, route, height, tree, train, R, village, layout, game, fireworks, setTime: (v) => { t = v; } };
 requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('loading').classList.add('gone')));

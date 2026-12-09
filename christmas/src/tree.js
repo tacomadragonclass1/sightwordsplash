@@ -243,7 +243,7 @@ export function buildTree(baseY, opts = {}) {
     blend = Math.min(1, blend + dt / 1.5);
     const mode = MODES[modeIdx];
     celebrate = Math.max(0, celebrate - dt);
-    const boost = 3.2 + celebrate * 2.5;
+    const boost = 3.2 + Math.min(celebrate, 1) * 1.2;
     let sum = 0;
     for (let i = 0; i < bulbs.length; i++) {
       const b = bulbs[i];
@@ -258,14 +258,14 @@ export function buildTree(baseY, opts = {}) {
       bulbMesh.setColorAt(i, col);
     }
     bulbMesh.instanceColor.needsUpdate = true;
-    glow.intensity = 4 + 9 * (sum / bulbs.length / 1.6) + celebrate * 6;
+    glow.intensity = 4 + 9 * (sum / bulbs.length / 1.6) + Math.min(celebrate, 1) * 4;
     star.rotation.y = t * 0.5;
     const rays = star.userData.raysSprite;
     rays.material.rotation = t * 0.12;
-    rays.material.opacity = Math.min(1, 0.75 + 0.25 * Math.sin(t * 1.7) + celebrate * 0.3);
-    const s = 1 + celebrate * 0.25 + 0.04 * Math.sin(t * 2.3);
+    rays.material.opacity = Math.min(1, 0.75 + 0.25 * Math.sin(t * 1.7) + Math.min(celebrate, 1) * 0.2);
+    const s = 1 + Math.min(celebrate, 1) * 0.2 + 0.04 * Math.sin(t * 2.3);
     star.scale.setScalar(s);
-    starLight.intensity = 5 + 2 * Math.sin(t * 1.7) + celebrate * 10;
+    starLight.intensity = 5 + 2 * Math.sin(t * 1.7) + Math.min(celebrate, 1) * 5;
   }
   return { group, update, celebrate: (d = 4) => { celebrate = d; }, height: H, radiusAt };
 }
