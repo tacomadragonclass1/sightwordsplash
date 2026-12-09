@@ -1,0 +1,172 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { WORLD, sampleRoute, villageLayout } from './world.js';
+import { buildVillage } from './village.js';
+import { snowUniforms } from './snowmat.js';
+import { makeHeightField, buildTerrain, buildPlaque } from './terrain.js';
+import { buildTree } from './tree.js';
+import { buildSky, buildSnowfall } from './sky.js';
+import { makeRouteSampler, buildTrack, buildTrain } from './railway.js';
+
+const params = new URLSearchParams(location.search);
+const stage = document.getElementById('stage');
+
+// ---------- quality ----------
+const QUALITY = {
+  high: { pr: 2, shadow: 2048, msaa: 4, flakes: 8000, bloomScale: 0.5 },
+  medium: { pr: 1.5, shadow: 2048, msaa: 0, flakes: 6000, bloomScale: 0.5 },
+  low: { pr: 1, shadow: 1024, msaa: 0, flakes: 3500, bloomScale: 0.35 },
+};
+let qName = params.get('q') || (matchMedia('(pointer: coarse)').matches ? 'medium' : 'high');
+if (!QUALITY[qName]) qName = 'high';
+const Q = QUALITY[qName];
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot') });
+renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 400);
+
+// environment for the shiny things: dark night room with a few warm glows
+{
+  const env = new THREE.Scene();
+  env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.MeshBasicMaterial({ color: 0x0b1226, side: THREE.BackSide })));
+  const blob = (c, x, y, z, s) => { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 16, 8), new THREE.MeshBasicMaterial({ color: c })); m.position.set(x, y, z); env.add(m); };
+  blob(new THREE.Color(6, 4, 2), 4, 3, 3, 1.4);
+  blob(new THREE.Color(4, 1.2, 0.8), -5, 1, 2, 1.0);
+  blob(new THREE.Color(1.2, 3, 1.4), 2, -1, -5, 1.0);
+  blob(new THREE.Color(2.2, 2.6, 4), -3, 6, -3, 2.0);
+  blob(new THREE.Color(3, 3, 3), 0, 9, 0, 2.5);
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(env, 0.03).texture;
+  scene.environmentIntensity = 0.55;
+}
+
+// ---------- lights ----------
+const hemi = new THREE.HemisphereLight(0x4a62a8, 0x14101c, 0.55);
+scene.add(hemi);
+const moon = new THREE.DirectionalLight(0xb4c6ff, 1.25);
+moon.position.set(-9, 16, -11);
+moon.castShadow = true;
+moon.shadow.mapSize.set(Q.shadow, Q.shadow);
+Object.assign(moon.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 50 });
+moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.03;
+scene.add(moon);
+
+// ---------- world ----------
+const route = sampleRoute(0.05);
+const layout = villageLayout(route);
+const pads = layout.pads;
+const height = makeHeightField(route, pads);
+const portals = [[route.portalIn, 1], [route.portalOut, -1]].map(([i, dir]) => {
+  const p = route.pts[i], q = route.pts[(i + dir + route.pts.length) % route.pts.length];
+  return { p: new THREE.Vector3(p.x, p.y, p.z), t: new THREE.Vector3(q.x - p.x, 0, q.z - p.z).normalize() };
+});
+const terrain = buildTerrain(height, qName, portals);
+scene.add(terrain.group);
+const FRONT = (300 * Math.PI) / 180;      // azimuth (route convention) the plaque faces
+scene.add(buildPlaque(FRONT));
+
+const tree = buildTree(height(0, 0) - 0.02, { msaa: Q.msaa > 0 });
+scene.add(tree.group);
+
+const sky = buildSky();
+scene.add(sky.group);
+const snow = buildSnowfall(Q.flakes);
+scene.add(snow.points);
+
+const village = buildVillage(layout, height);
+scene.add(village.group);
+const R = makeRouteSampler(route);
+scene.add(buildTrack(route, R, qName));
+const train = buildTrain(R, { shadow: qName === 'high' });
+scene.add(train.group);
+
+const updaters = [];
+updaters.push((dt, t) => tree.update(dt, t));
+updaters.push((dt, t) => train.update(dt, t, snow.uniforms));
+updaters.push((dt, t) => village.update(dt, t));
+
+// ---------- camera + controls ----------
+const target = new THREE.Vector3(0, 3.1, 0);
+function frameDistance() {
+  // fit the diorama (radius ~11.5 incl. plinth) inside the middle of the screen
+  const aspect = innerWidth / innerHeight;
+  const vfov = THREE.MathUtils.degToRad(camera.fov);
+  const usableW = aspect > 1 ? 0.66 : 0.98;      // side columns hold the presents (they may overlap in portrait)
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect * usableW);
+  const fit = Math.min(vfov * 0.92, hfov);
+  return 11.6 / Math.sin(fit / 2) * 0.86;
+}
+const startDist = frameDistance();
+camera.position.set(Math.cos(FRONT) * startDist * 0.88, 9.5, -Math.sin(FRONT) * startDist * 0.88);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(target);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.enablePan = false;
+controls.rotateSpeed = 0.55;
+controls.minDistance = 9; controls.maxDistance = startDist * 1.5;
+controls.minPolarAngle = 0.18; controls.maxPolarAngle = 1.42;
+controls.autoRotateSpeed = 0.35;
+if (params.get('cam')) { const c = params.get('cam').split(',').map(Number); camera.position.set(c[0], c[1], c[2]); if (c.length > 3) controls.target.set(c[3], c[4], c[5]); }
+controls.update();
+let lastInteract = performance.now();
+controls.addEventListener('start', () => { lastInteract = performance.now(); controls.autoRotate = false; });
+controls.addEventListener('end', () => { lastInteract = performance.now(); });
+
+// ---------- post ----------
+const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: Q.msaa });
+const composer = new EffectComposer(renderer, rt);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.55, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(w, h);
+  bloom.resolution.set(w * Q.bloomScale, h * Q.bloomScale);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  snow.uniforms.uScale.value = h * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  controls.maxDistance = frameDistance() * 1.5;
+  train.setScale(snow.uniforms.uScale.value);
+  village.setScale(snow.uniforms.uScale.value);
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- loop ----------
+const clock = new THREE.Timer();
+let t = 0;
+const startSnow = 0.5;
+function frame() {
+  clock.update();
+  const dt = Math.min(clock.getDelta(), 0.05);
+  t += dt;
+  if (!controls.autoRotate && performance.now() - lastInteract > 9000) controls.autoRotate = true;
+  controls.update(dt);
+  snowUniforms.uSnow.value = Math.min(1, startSnow + t / 240);   // snow keeps settling for ~4 minutes
+  snow.uniforms.uTime.value = t;
+  sky.update(t, renderer.getPixelRatio());
+  for (const u of updaters) u(dt, t);
+  composer.render(dt);
+}
+renderer.setAnimationLoop(frame);
+
+// expose for testing
+window.__xmas = { THREE, scene, camera, controls, renderer, route, height, tree, train, R, village, layout, setTime: (v) => { t = v; } };
+requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('loading').classList.add('gone')));

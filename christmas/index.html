@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Sight Word Village</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Mountains+of+Christmas:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #fff7e6; --gold: #ffd36b; --night: #050913; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--ink);
+    font-family: 'Andika', system-ui, sans-serif; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; touch-action: none; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #12203f 0%, #050913 70%);
+    z-index: 10; transition: opacity 1.2s ease; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  #loading .t { font-family: 'Mountains of Christmas', 'Andika', serif; font-size: clamp(28px, 6vw, 64px); color: var(--gold);
+    text-shadow: 0 0 24px rgba(255, 200, 90, .45); letter-spacing: .02em; text-align: center; }
+  #loading .s { margin-top: 10px; opacity: .7; font-size: 15px; text-align: center; }
+  .flake { display: inline-block; animation: spin 3s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #hud { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 12px; display: flex; gap: 8px; z-index: 5; }
+  #hud button { appearance: none; border: 1px solid rgba(255, 220, 150, .35); background: rgba(10, 16, 34, .55); color: var(--ink);
+    font: 700 15px 'Andika', sans-serif; padding: 8px 12px; border-radius: 999px; backdrop-filter: blur(6px); cursor: pointer; }
+  #hud button:active { transform: scale(.96); }
+  #banner { position: fixed; left: 50%; top: 14%; transform: translate(-50%, -20px) scale(.9); opacity: 0; z-index: 6; pointer-events: none;
+    font-family: 'Mountains of Christmas', 'Andika', serif; font-size: clamp(30px, 6.5vw, 76px); color: var(--gold); white-space: nowrap;
+    text-shadow: 0 0 30px rgba(255, 190, 80, .7), 0 2px 0 #7a3b00; transition: opacity .6s ease, transform .8s cubic-bezier(.2, 1.4, .4, 1); }
+  #banner.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  #err { position: fixed; inset: auto 12px 12px 12px; color: #ffb4b4; font: 13px monospace; white-space: pre-wrap; z-index: 20; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="hud"></div>
+<div id="banner"></div>
+<div id="loading"><div><div class="t"><span class="flake">❄</span> Sight Word Village <span class="flake">❄</span></div><div class="s">building the village…</div></div></div>
+<div id="err"></div>
+<script>
+  window.addEventListener('error', (e) => { document.getElementById('err').textContent += (e.message || e) + '\n'; });
+  window.addEventListener('unhandledrejection', (e) => { document.getElementById('err').textContent += 'promise: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason) + '\n'; });
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
