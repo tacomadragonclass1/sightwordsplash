@@ -191,16 +191,20 @@ export function createGame({ envTexture, onMatch, onWin, onPick }) {
     camera.aspect = w / h; camera.updateProjectionMatrix();
     const hh = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
     const hw = hh * camera.aspect;
-    const colW = Math.min(hw * 0.36, hh * 0.42);
-    const top = hh * 0.8, bottom = -hh * 0.94;
-    const rowH = (top - bottom) / 4;
-    unit = Math.min(colW * 0.62, rowH * 0.52);
+    // a 2x2 cluster in each bottom corner, everything below the halfway line so
+    // small children can reach them on a big classroom screen
+    unit = Math.min(hw * 0.1, hh * 0.19);
+    const gapX = unit * 1.45, gapY = unit * 1.5;
+    const yBottom = -hh * 0.84;                       // base of the lower row
+    const margin = hw * 0.035 + unit * 0.75;
     for (const p of presents) {
-      const x = (p.side ? 1 : -1) * (hw - colW * 0.5 - hw * 0.02);
-      const y = top - rowH * (p.row + 0.5) - unit * 0.5;
+      const col = p.row & 1, row = p.row >> 1;        // row 0 = upper
+      const xOuter = hw - margin;
+      const x = (p.side ? 1 : -1) * (xOuter - col * gapX);
+      const y = yBottom + (1 - row) * gapY;
       p.home = new THREE.Vector3(x, y, 0);
       p.root.scale.setScalar(unit);
-      p.pivot.rotation.set(0.32, (p.side ? -1 : 1) * 0.5, 0);
+      p.pivot.rotation.set(0.32, (p.side ? -1 : 1) * 0.45, 0);
     }
     spMat.uniforms.uScale.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   }

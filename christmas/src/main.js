@@ -355,4 +355,8 @@ renderer.setAnimationLoop(frame);
 
 // expose for testing
 window.__xmas = { THREE, scene, camera, controls, renderer, route, height, tree, train, R, village, layout, game, fireworks, santa, setTime: (v) => { t = v; } };
+// compile Santa's shaders up front so his first visit doesn't hitch
+santa.setShown(true); santa.rig.position.set(0, 9, 0);
+renderer.compile(scene, camera);
+santa.setShown(false);
 requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('loading').classList.add('gone')));

@@ -123,7 +123,10 @@ export function buildSanta({ rooftops, onLand, onBells }) {
     rig.add(new THREE.Line(geo, reinMat));
   }
   const lanternLight = new THREE.PointLight(0xffc070, 1.6, 2.5, 1.6); lanternLight.position.set(0, 0.6, 0.5); rig.add(lanternLight);
-  rig.visible = false;
+  // never toggle rig.visible: the lantern light would leave/enter the scene and force
+  // every material in the diorama to recompile (a big stall + memory spike)
+  const setShown = (v) => { for (const ch of rig.children) if (!ch.isLight) ch.visible = v; lanternLight.intensity = v ? 1.6 : 0; };
+  setShown(false);
 
   // sparkle trail
   const N = 360;
@@ -176,7 +179,7 @@ export function buildSanta({ rooftops, onLand, onBells }) {
   }
   function startLeg() {
     leg = legs.shift();
-    if (!leg) { state = 'wait'; timer = 40 + Math.random() * 55; rig.visible = false; return; }
+    if (!leg) { state = 'wait'; timer = 40 + Math.random() * 55; setShown(false); return; }
     leg.t = 0;
     if (leg.curve) leg.dur = leg.curve.getLength() / leg.speed * (leg.ease === 'none' ? 1 : 1.35);
     if (leg.hold) { landedRoof = leg.roof; onLand?.(leg.roof); }
@@ -191,7 +194,7 @@ export function buildSanta({ rooftops, onLand, onBells }) {
         visits++;
         const land = rooftops.length && (visits % 3 === 2);
         legs = land ? planLanding(rooftops[Math.floor(Math.random() * rooftops.length)]) : planFlyover();
-        state = 'fly'; rig.visible = true; startLeg();
+        state = 'fly'; setShown(true); startLeg();
         onBells?.();
       }
     }
@@ -242,5 +245,6 @@ export function buildSanta({ rooftops, onLand, onBells }) {
     setScale: (k) => { trailMat.uniforms.uScale.value = k; },
     summon: (landing = false) => { timer = 0; visits = landing ? 1 : 0; state = 'wait'; },
     get state() { return state; }, rig,
+    setShown,
   };
 }

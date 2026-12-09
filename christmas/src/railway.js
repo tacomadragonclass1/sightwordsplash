@@ -451,7 +451,9 @@ export function buildTrain(R, opts = {}) {
       fwd.subVectors(a, b).normalize();
       c.obj.position.copy(mid);
       c.obj.lookAt(mid.x + fwd.x, mid.y + fwd.y, mid.z + fwd.z);
-      c.obj.visible = !(R.tunnel(sc + half) && R.tunnel(sc - half) && R.tunnel(sc + half + 0.6) && R.tunnel(sc - half - 0.6));
+      // hide the car's meshes (never its lights: changing the light count recompiles every shader)
+      const show = !(R.tunnel(sc + half) && R.tunnel(sc - half) && R.tunnel(sc + half + 0.6) && R.tunnel(sc - half - 0.6));
+      if (c.shown !== show) { c.shown = show; for (const ch of c.obj.children) if (!ch.isLight) ch.visible = show; }
       cursor -= c.len + 0.05 * S;
     }
     for (const w of wheels) w.m.rotation.x += (v * dt) / (w.r * S);
