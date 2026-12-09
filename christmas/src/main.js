@@ -110,7 +110,6 @@ const fireworks = buildFireworks();
 scene.add(fireworks.points);
 const santa = buildSanta({
   rooftops: village.rooftops,
-  onBells: () => sfx.bells(undefined, 8),
 });
 scene.add(santa.group);
 if (params.has('santa')) santa.summon(params.get('santa') === 'land');
@@ -251,36 +250,51 @@ controls.autoRotateSpeed = 0.35;
 if (params.get('cam')) { const c = params.get('cam').split(',').map(Number); camera.position.set(c[0], c[1], c[2]); if (c.length > 3) controls.target.set(c[3], c[4], c[5]); }
 controls.update();
 let lastInteract = performance.now();
-// pinch / wheel zoom heads toward whatever is under the fingers (e.g. the skaters):
-// find that spot on the ground and slide the orbit pivot toward it as we zoom in
+// Our own zoom (OrbitControls' zoom is off): pinch / wheel scale the view about the
+// spot under the fingers, so that spot stays put on screen — zoom right onto the skaters.
+controls.enableZoom = false;
 {
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-  const pickTargets = [terrain.mesh];
-  let lastPick = 0;
-  const towards = (cx, cy, amount) => {
-    const now = performance.now(); if (now - lastPick < 30) return; lastPick = now;
-    const r = renderer.domElement.getBoundingClientRect();
+  const el = renderer.domElement;
+  const anchorAt = (cx, cy) => {
+    if (follow) return controls.target.clone();
+    const r = el.getBoundingClientRect();
     ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(pickTargets, false)[0];
-    if (!hit) return;
-    const d = hit.point.clone().sub(controls.target).multiplyScalar(amount);
-    controls.target.add(d); camera.position.add(d);
-    lastInteract = now;
+    const hit = ray.intersectObjects([terrain.mesh, village.group, tree.group], true)[0];
+    return hit ? hit.point : controls.target.clone();
   };
-  renderer.domElement.addEventListener('wheel', (e) => { if (e.deltaY < 0 && !follow) towards(e.clientX, e.clientY, 0.18); }, { passive: true });
-  const pts = new Map(); let lastSpan = 0;
-  const el = renderer.domElement;
-  el.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, e); if (pts.size === 2) { const [a, b] = [...pts.values()]; lastSpan = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); } });
-  el.addEventListener('pointermove', (e) => {
-    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, e);
-    if (pts.size !== 2 || follow) return;
-    const [a, b] = [...pts.values()];
-    const span = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-    if (span > lastSpan + 2) towards((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2, Math.min(0.25, (span - lastSpan) / 300));
-    lastSpan = span;
+  const zoomAbout = (P, f) => {
+    const dist = camera.position.distanceTo(controls.target);
+    const nd = THREE.MathUtils.clamp(dist * f, controls.minDistance, controls.maxDistance);
+    f = nd / dist;
+    if (Math.abs(1 - f) < 1e-4) return;
+    controls.target.sub(P).multiplyScalar(f).add(P);
+    camera.position.sub(P).multiplyScalar(f).add(P);
+    lastInteract = performance.now(); controls.autoRotate = false;
+  };
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const f = Math.pow(0.9985, -e.deltaY * (e.deltaMode === 1 ? 30 : 1));
+    zoomAbout(anchorAt(e.clientX, e.clientY), f);
+  }, { passive: false });
+  const pts = new Map(); let span0 = 0, anchor = null;
+  const spanOf = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const mid = () => { const [a, b] = [...pts.values()]; return [(a.x + b.x) / 2, (a.y + b.y) / 2]; };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) { span0 = spanOf(); const [mx, my] = mid(); anchor = anchorAt(mx, my); }
   });
-  const up = (e) => pts.delete(e.pointerId);
+  el.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size !== 2 || !anchor) return;
+    const span = spanOf();
+    if (span > 10 && span0 > 10) zoomAbout(anchor, span0 / span);
+    span0 = span;
+  });
+  const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) anchor = null; };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }
 controls.addEventListener('start', () => { lastInteract = performance.now(); controls.autoRotate = false; });
